@@ -1,0 +1,143 @@
+# 此文件为全局配置项（唯一配置源）
+
+
+
+
+# Path：路径对象
+from pathlib import Path
+
+# os:读环境变量
+import os
+
+# load_dotenv:把.env里的变量加载成环境变量
+from dotenv import load_dotenv
+
+
+
+
+# 项目根目录：从本文件开始，往上是src再往上是根目录
+# __file__:本文件路径，.resolve():转成绝对路径, .parent两次（src-根目录）
+BASE_DIR= Path(__file__).resolve().parent.parent
+
+# 读.env里的密钥
+load_dotenv()
+
+
+
+
+# ----------数据路径
+
+# 数据总目录
+DATA_DIR = BASE_DIR / "data"
+
+# 手册数据docx目录
+RAW_DIR = DATA_DIR / "raw"
+# 手册文件路径
+DOCX_PATH = RAW_DIR / "广州铁路职业技术学院学生手册2024版.docx"
+
+# 清洗后的数据文本目录
+PROCESSED_DIR = DATA_DIR / "processed"
+# 清洗后的文本文件路径
+CLEAN_TXT_PATH = PROCESSED_DIR / "handbook_clean.txt"
+
+# 评测集目录
+EVAL_DIR = DATA_DIR / "eval"
+# 50题测试集路径
+EVAL_PATH = EVAL_DIR / "questions_v2.json"
+
+# 向量库目录
+CHROMA_DIR = DATA_DIR / "chroma"
+
+# 会话记录目录（每个用户一个json文件）
+CHAT_HISTORY_DIR = DATA_DIR / "chat_history"
+
+
+
+# ----------模型配置
+# 聊天模型
+CHAT_MODEL = "qwen3.8-max"
+
+# 向量模型
+EMBEDDING_MODEL = "qwen3.7-text-embedding-flash"
+
+# 重排模型：本地 sentence-transformers 加载
+RERANK_MODEL = "BAAI/bge-reranker-base"
+
+# 百炼的OpenAI兼容接口地址
+DASHSCOPE_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+# 限制思考深度（越大越慢，512是平衡点）
+THINKING_BUDGET = 512
+
+
+
+
+# ----------切分参数
+# 每块最多500字
+CHUNK_SIZE = 500
+
+# 相邻块重叠50字
+CHUNK_OVERLAP = 50
+
+# 切分优先级
+CHUNK_SEPARATORS = ["\n\n", "\n", "，", "。", "？", "！", ",", ".", "?", "!"]
+
+
+
+
+# ----------检索参数
+# 向量库集合名
+COLLECTION_NAME = "handbook"
+
+# 向量检索取5块
+VECTOR_K = 5
+
+# BM25检索取5块
+BM25_K = 5
+
+# 混合检索权重：bm25占0.3、向量占0.7
+HYBRID_WEIGHTS = [0.3, 0.7]
+
+# 重排前先各取10块（候选）
+RERANK_CANDIDATE_K = 10
+
+# 重排后只喂前3块给模型
+RERANK_TOP_K = 3
+
+# 向量库写入批次（服务端单次上限20）
+BATCH_SIZE = 20
+
+
+
+
+# ----------接口配置
+# 本地开发绑定地址
+API_HOST = "127.0.0.1"
+
+# 后端端口
+API_PORT = 8000
+
+# 前端调接口用的地址
+API_BASE_URL = "http://127.0.0.1:8000"
+
+
+
+
+# ----------工具函数
+def get_api_key():
+    """读取并校验API KEY"""
+    # 从环境变量取值
+    key = os.getenv("DASHSCOPE_API_KEY")
+    if key is None or key.strip() == "":
+        "如果没配置"
+        # 直接报错并提示
+        raise RuntimeError("未找到KEY,请检查.env文件")
+    # 找到了就返回正确的key
+    return key
+
+if __name__ == "__main__":
+    # 直接运行本文件时做自检：python -m src.config
+    print("项目根目录:", BASE_DIR)
+    print("手册文件:", DOCX_PATH.exists(), DOCX_PATH)
+    print("测试集文件:", EVAL_PATH.exists(), EVAL_PATH)
+    print("API Key 长度:", len(get_api_key()))

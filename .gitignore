@@ -1,0 +1,10 @@
+.idea/
+__pycache__/
+*.pyc
+.env
+data/processed/
+data/chroma/
+data/chat_history/
+*.log
+venv/
+.venv/
