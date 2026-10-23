@@ -4,14 +4,13 @@ python-docx
 fastapi
 uvicorn
 pydantic
-openai
 langchain
+langchain-core
 langchain-community
 langchain-openai
 langchain-text-splitters
 langchain-chroma
 langchain-classic
-chromadb
 rank-bm25
 jieba
 sentence-transformers
