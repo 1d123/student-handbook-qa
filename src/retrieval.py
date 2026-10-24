@@ -1,0 +1,232 @@
+# 检索 + 问答:jieba分词-混合检索-BGE重排-建链-流式回答
+
+
+
+import os
+# HuggingFace 国内镜像；必须在导入 sentence_transformers 之前设置
+os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
+# 中文分词
+import jieba
+from langchain_community.document_loaders import TextLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.embeddings import DashScopeEmbeddings
+from langchain_chroma import Chroma
+from langchain_community.retrievers import BM25Retriever
+from langchain_classic.retrievers import EnsembleRetriever
+# 重排模型
+from sentence_transformers import CrossEncoder
+from langchain_openai import ChatOpenAI
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+# 从config引入所有配置
+from src.config import (
+    DOCX_PATH, CLEAN_TXT_PATH, CHROMA_DIR,
+    EMBEDDING_MODEL, COLLECTION_NAME, CHUNK_SIZE,
+    CHUNK_OVERLAP, CHUNK_SEPARATORS, BATCH_SIZE,
+    VECTOR_K, BM25_K, RERANK_CANDIDATE_K, HYBRID_WEIGHTS, RERANK_MODEL, RERANK_TOP_K, CHAT_MODEL, get_api_key,
+    DASHSCOPE_BASE_URL, THINKING_BUDGET
+)
+
+def jieba_tokenize(text):
+    """
+    :return:jieba分词，返回词列表
+    """
+    # 存切出来的词
+    words = []
+    # jieba.cut:精准模式分词，返回生成器
+    for w in jieba.cut(text):
+        # 逐个取词
+        # 去掉空白
+        w = w.strip()
+        if w != "":
+            # 如果不是空的
+            words.append(w)
+    return words
+
+def split_handbook():
+    """把清洗好的文本切成小块"""
+    # 读清洗后的文本
+    loader = TextLoader(str(CLEAN_TXT_PATH), encoding="utf-8")
+    documents = loader.load()
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=CHUNK_SIZE,
+        chunk_overlap=CHUNK_OVERLAP,
+        separators=CHUNK_SEPARATORS
+    )
+    # 返回块列表
+    return splitter.split_documents(documents)
+
+def build_vector_retriever(k=VECTOR_K):
+    """创建向量检索器"""
+    embedding_model = DashScopeEmbeddings(model=EMBEDDING_MODEL)
+    vector_store = Chroma(
+        collection_name=COLLECTION_NAME,
+        embedding_function=embedding_model,
+        persist_directory=str(CHROMA_DIR)
+    )
+    # 返回检索块
+    return vector_store.as_retriever(search_kwargs={"k": k})
+
+def build_bm25_retriever(chunks, k=BM25_K):
+    """创建BM25检索器"""
+    # 用jieba分词建索引
+    bm25 = BM25Retriever.from_documents(chunks, preprocess_func=jieba_tokenize)
+    # 每次返回k块
+    bm25.k = k
+    # 返回检索器
+    return bm25
+
+def build_hybrid_retriever():
+    """构建混合检索器"""
+    # 切出文本块
+    chunks = split_handbook()
+    # bm25先多取，重排候选
+    bm25 = build_bm25_retriever(chunks, RERANK_CANDIDATE_K)
+    # 向量同bm25
+    vector = build_vector_retriever(RERANK_CANDIDATE_K)
+    hybrid = EnsembleRetriever(
+        retrievers=[bm25, vector],
+        weights=HYBRID_WEIGHTS
+    )
+    # 返回混合检索器
+    return hybrid
+
+def build_reranker():
+    """加载重排模型"""
+    return CrossEncoder(RERANK_MODEL)
+
+def get_score(pair):
+    """取元组中的分数"""
+    # 内容：(文档, 分数) - 取分数
+    return pair[1]
+
+def rerank(question, docs, reranker):
+    """用重排模型给候选块重新排序"""
+    # 存（问题 + 资料）对
+    pairs = []
+
+    for d in docs:
+        # 遍历候选块
+        # 组成一对
+        pairs.append([question, d.page_content])
+    # 打分
+    scores = reranker.predict(pairs)
+    # 按分数从高到低排序
+    ranked = sorted(zip(docs, scores), key=get_score, reverse=True)
+    # 存结果
+    top = []
+    for doc, score in ranked[: RERANK_TOP_K]:
+        # 取前RERANK_TOP_K块
+        top.append(doc)
+    # 返回重排后的块
+    return top
+# 缓存：混合检索只建1次
+_hybrid_retriever = None
+# 缓存：重排模型只加载1次
+_reranker = None
+# 缓存：问答链只建1次
+_chain = None
+
+def get_hybrid_retriever():
+    """拿到混合检索器"""
+    # 声明修改模块变量
+    global _hybrid_retriever
+    if _hybrid_retriever is None:
+        # 第一次为空
+        # 构建并缓存
+        _hybrid_retriever = build_hybrid_retriever()
+    return _hybrid_retriever
+
+def get_reranker():
+    """拿到重排模型"""
+    # 声明修改模块变量
+    global _reranker
+    if _reranker is None:
+        # 第一次为空
+        # 加载并缓存
+        _reranker = build_reranker()
+    return _reranker
+
+def search(question):
+    """完整检索（混合检索 + 重排）拿到前3块"""
+    # 拿到混合检索器
+    hybrid = get_hybrid_retriever()
+    # 拿到候选块
+    candidates = hybrid.invoke(question)
+    # 拿到重排模型
+    reranker = get_reranker()
+    # 返回前3块
+    return rerank(question, candidates, reranker)
+
+def build_model():
+    """创建对话模型"""
+    model = ChatOpenAI(
+        model=CHAT_MODEL,
+        api_key=get_api_key(),
+        base_url=DASHSCOPE_BASE_URL,
+        # 限制思考深度
+        extra_body={"thinking_budget": THINKING_BUDGET}
+    )
+    return model
+
+def build_prompt():
+    """创建提示词模板"""
+    return ChatPromptTemplate.from_messages([
+        ("system", "仅根据下面的参考资料回答学生手册问题，资料里找不到答案就回答：手册中未找到相关条例。\n参考资料：\n{context}"),
+        ("human", "{question}")
+    ])
+
+def format_docs(docs):
+    """把文档拼成一段文字"""
+    parts = []
+    for doc in docs:
+        # 遍历文档快
+        # 取正文
+        parts.append(doc.page_content)
+    return "\n\n".join(parts)
+
+def build_chain():
+    """组装链"""
+    chain = build_prompt() | build_model() | StrOutputParser()
+    return chain
+
+def get_chain():
+    """拿到链（只建一次）"""
+    # 声明修改模块变量
+    global _chain
+    if _chain is None:
+        # 第一次为空
+        # 构建并缓存
+        _chain = build_chain()
+    return _chain
+
+def answer_stream(question, history_text=""):
+    """
+    流式回答
+    :param question: 用户问题
+    :param history_text: 历史对话文字
+    """
+    # 先检索
+    docs = search(question)
+    # 拼资料
+    context = format_docs(docs)
+    # 默认原问题
+    full_question = question
+    if history_text != "":
+        # 有历史时
+        # 拼上历史 + 问题
+        full_question = history_text + question
+    chain = get_chain()
+    for piece in chain.stream({
+        "context": context,
+        "question": full_question
+    }):
+        # 一块一块吐出来
+        yield piece
+
+if __name__ == '__main__':
+    # 测试一下：
+    question = "旷课怎么处罚？"
+    docs = search(question)
+    for piece in answer_stream(question):
+        print(piece, end="", flush=True)
