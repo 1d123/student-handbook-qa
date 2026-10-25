@@ -5,6 +5,10 @@
 import os
 # HuggingFace 国内镜像；必须在导入 sentence_transformers 之前设置
 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
+# 强制离线：不联网检查模型更新
+os.environ["hf_hub_offline"] = "1"
+# transformes也离线
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
 # 中文分词
 import jieba
 from langchain_community.document_loaders import TextLoader
