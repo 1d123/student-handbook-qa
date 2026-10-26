@@ -2,8 +2,6 @@
 
 from langchain.agents import create_agent
 from langchain_core.tools import tool
-from sqlalchemy.testing.suite.test_reflection import users
-
 from src.config import CLEAN_TXT_PATH
 from src.retrieval import search, build_model
 
@@ -42,6 +40,17 @@ def lookup_articles(article_no: str) -> str:
         pos = CLEAN_TXT.find(article_no, start)
         if pos < 0:
             # 返回-1小于0找不到了
+            break
+        before = CLEAN_TXT[max(0, pos - 80):pos].replace("\n", " ")
+        # 取前面 80 字当上下文
+        after = CLEAN_TXT[pos:pos + 100].replace("\n", " ")
+        # 取后面 100 字当条文内容
+        found.append((before, after))
+        # 存入列表
+        start = pos + len(article_no)
+        # 关键：把起点往后移，否则死循环
+        if len(found) >= 3:
+            # 最多取3处
             break
     if len(found) == 0:
         # 一处都没找到
@@ -110,9 +119,13 @@ if __name__ == '__main__':
     tests = [
         "旷课怎么处罚？",
         "第三十二条讲的是什么？",
-        "血迹管理细则里的第三十二条讲的什么？"
+        "学籍管理细则里的第三十二条讲的什么？"
     ]
     for q in tests:
         answer, used = ask_agent(q)
         print(q)
         print(used)
+        print("答：", str(answer)[:300])
+        # 打印答案前 300 字（防止刷屏）
+        print()
+        # 空行分隔
