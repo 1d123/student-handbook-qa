@@ -135,6 +135,21 @@ def get_api_key():
     # 找到了就返回正确的key
     return key
 
+# 接口鉴权
+def get_service_api_key():
+    """
+    读取接口鉴权用的key
+    :return: 返回key
+    """
+    # 从环境变量读.env
+    # 此getnev变量和environ不用，这个当变量不存在时返回None，而environ直接报错
+    key = os.getenv("SERVICE_API_KEY")
+    if key is None or key.strip() == "":
+        # 没配置就报错
+        # raise：主动抛出异常；RuntimeError：异常类型（缺配置、依赖没装好）；括号内为报错信息
+        raise RuntimeError("未找到鉴权key，请在.env配置")
+    return key
+
 if __name__ == "__main__":
     # 直接运行本文件时做自检：python -m src.config
     print("项目根目录:", BASE_DIR)

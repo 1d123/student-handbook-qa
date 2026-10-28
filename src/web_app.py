@@ -11,6 +11,7 @@ import streamlit as st
 # 会话记忆（按session_id存json）
 from src.memory import FileChatMessageHistory
 from langchain_core.messages import HumanMessage, AIMessage
+from src.config import API_BASE_URL, get_service_api_key
 # 后端地址
 from src.config import API_BASE_URL
 
@@ -115,6 +116,8 @@ if question:
                     r = requests.post(
                         API_BASE_URL + "/agent",
                         json={"question": question},
+                        # 带上接口钥匙
+                        headers={"X-API-key": get_service_api_key()},
                         timeout=180,
                     )
                     # 发请求
@@ -144,6 +147,8 @@ if question:
                     with requests.post(
                             API_BASE_URL + "/ask",
                             json={"question": question, "history": history_text},
+                            # 带上接口钥匙
+                            headers={"X-API-Key": get_service_api_key()},
                             stream=True,
                             timeout=180,
                     ) as r:

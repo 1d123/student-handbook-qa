@@ -4,14 +4,18 @@
 
 
 # web框架，自动生成接口文档
-from fastapi import FastAPI
+# Depends:依赖注入(把校验函数挂到路由上)
+# HTTPException:抛HTTP错误
+from fastapi import FastAPI, Depends, HTTPException
 # 流式回答
 from fastapi.responses import StreamingResponse
+# 声明用请求头传key，/docs会出现Authorize按钮
+from fastapi.security import APIKeyHeader
 # BaseModel:定义请求体的数据结构， Field：给字段加约束
 from pydantic import BaseModel, Field
 from src.retrieval import answer_stream
 from src.agent import ask_agent
-from src.config import API_HOST, API_PORT
+from src.config import API_HOST, API_PORT, get_service_api_key
 
 
 
@@ -34,6 +38,25 @@ app = FastAPI(
     title="学生手册问答API",
     version="V1"
 )
+
+api_key_header = APIKeyHeader(
+    # 声明请求头名字
+    name="X-API-key",
+    # 缺少时不自动报错，交给下面的函数统一处理(返回401)
+    auto_error=False
+)
+
+def verify_api_key(key: str = Depends(api_key_header)):
+    """受保护接口执行前先调用此函数"""
+    if key is None or key != get_service_api_key():
+        # 没带key或key不对
+        raise HTTPException(
+            # 401=未认证
+            status_code=401,
+            # 错误信息
+            detail = "无效或缺失的key"
+        )
+    # 校验通过什么也不做，请求继续。但错了就报错
 
 @app.on_event("startup")
 # 应用启动时执行一次（在主线程，不在请求线程里）
@@ -59,7 +82,8 @@ def health():
     return {"status": "ok"}
 
 # 注册post / ask 路由
-@app.post("/ask")
+# 鉴权dependencies:访问该接口前先执行检查函数
+@app.post("/ask", dependencies=[Depends(verify_api_key)])
 def ask(body: AskRequest):
     """请求体会被自动解析成AskRequest对象"""
     def gen():
@@ -73,7 +97,8 @@ def ask(body: AskRequest):
         media_type="text/plain; charset=utf-8"
     )
 
-@app.post("/agent")
+# 鉴权dependencies:访问该接口前先执行检查函数
+@app.post("/agent", dependencies=[Depends(verify_api_key)])
 def agent_ask(body: AskRequest):
     answer, used = ask_agent(body.question)
     return {
