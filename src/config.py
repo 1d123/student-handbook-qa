@@ -123,6 +123,24 @@ API_BASE_URL = "http://127.0.0.1:8000"
 
 
 
+# 单次大模型调用超时30秒就抛异常，避免无限等待
+LLM_TIMEOUT = 30
+
+# 失败自动重试次数(只对网络异常429有效，认证错误不会重试)
+# 2:总共最多尝试3次
+LLM_MAX_RETRIES = 2
+
+# Agent整体超时(秒)
+# 超过60秒直接降级
+AGENT_TIMEOUT = 60
+
+# Agent最多走几步(防止反复调用工具打转)
+# 正常调一次工具+回答共4步
+AGENT_RECURSION_LIMIT = 6
+
+
+
+
 # ----------工具函数
 def get_api_key():
     """读取并校验API KEY"""

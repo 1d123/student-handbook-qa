@@ -3,6 +3,8 @@
 
 
 
+# 异步工具，用于给agent调用加超时上限
+import asyncio
 # web框架，自动生成接口文档
 # Depends:依赖注入(把校验函数挂到路由上)
 # HTTPException:抛HTTP错误
@@ -13,9 +15,9 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import APIKeyHeader
 # BaseModel:定义请求体的数据结构， Field：给字段加约束
 from pydantic import BaseModel, Field
-from src.retrieval import answer_stream
+from src.retrieval import answer_stream_safe
 from src.agent import ask_agent
-from src.config import API_HOST, API_PORT, get_service_api_key
+from src.config import API_HOST, API_PORT, get_service_api_key, AGENT_TIMEOUT
 
 
 
@@ -59,21 +61,27 @@ def verify_api_key(key: str = Depends(api_key_header)):
     # 校验通过什么也不做，请求继续。但错了就报错
 
 @app.on_event("startup")
-# 应用启动时执行一次（在主线程，不在请求线程里）
+# 应用启动时执行一次
 def prewarm():
     # 定义函数：预热检索器、重排模型、问答链
     from src.retrieval import get_hybrid_retriever, get_reranker, get_chain
-    # 这里导入，避免循环依赖
+    # 局部导入，避免循环依赖
     print("[startup] 预热中（建检索器 + 加载重排模型）...")
     # 日志
-    get_hybrid_retriever()
-    # 在主线程里创建 Chroma 客户端和 BM25 索引（关键）
-    get_reranker()
-    # 在主线程里加载 BGE 重排模型
-    get_chain()
-    # 在主线程里创建大模型对象和链
-    print("[startup] 预热完成")
-    # 日志
+    try:
+        # try：预热失败也不让服务退出
+        get_hybrid_retriever()
+        # 建检索器（含 Chroma 客户端）
+        get_reranker()
+        # 加载重排模型
+        get_chain()
+        # 建问答链
+        print("[startup] 预热完成")
+        # 成功日志
+    except Exception as e:
+        # 预热失败（Key 缺失/模型加载失败等）
+        print("[startup] 预热失败，服务将以降级模式运行:", type(e).__name__, str(e)[:200])
+        # 记录原因，但继续启动
 
 # 注册get / health 路由
 @app.get("/health")
@@ -88,7 +96,7 @@ def ask(body: AskRequest):
     """请求体会被自动解析成AskRequest对象"""
     def gen():
         """生成器函数：把答案一块一块扔出去"""
-        for piece in answer_stream(body.question, body.history):
+        for piece in answer_stream_safe(body.question, body.history):
             # 调检索层，流式拿答案
             yield piece
     return StreamingResponse(
@@ -99,12 +107,39 @@ def ask(body: AskRequest):
 
 # 鉴权dependencies:访问该接口前先执行检查函数
 @app.post("/agent", dependencies=[Depends(verify_api_key)])
-def agent_ask(body: AskRequest):
-    answer, used = ask_agent(body.question)
-    return {
-        "answer": answer,
-        "tools_used": used
-    }
+# 注册路由（带鉴权）
+async def agent_ask(body: AskRequest):
+    # async def：改成异步函数，才能用 asyncio.wait_for 加超时
+    try:
+        answer, used = await asyncio.wait_for(
+            # wait_for：给一个任务设"最长等待时间"，超时就抛 TimeoutError
+            asyncio.to_thread(ask_agent, body.question),
+            # to_thread：把同步阻塞函数丢到线程池执行，不卡住事件循环
+            #   参数1：要执行的函数；参数2：传给该函数的第一个参数
+            timeout=AGENT_TIMEOUT,
+            # timeout（秒）：超过这个时间就放弃等待
+            #   不加会怎样：Agent 打转时请求一直挂着（之前 180 秒超时就是这样）
+        )
+        # 正常完成
+        return {
+            "answer": answer,
+            # 答案
+            "tools_used": used,
+            # 用过的工具
+            "degraded": False,
+            # 是否降级（False = 正常）
+        }
+        # 返回
+    except asyncio.TimeoutError:
+        # Agent 超过 AGENT_TIMEOUT 还没结束
+        return {
+            "answer": "（Agent 响应超时，请改用普通模式或稍后重试）",
+            # 友好提示
+            "tools_used": [],
+            # 未完成，工具列表为空
+            "degraded": True,
+            # 标记为降级
+        }
 
 if __name__ == '__main__':
     # 测试

@@ -28,7 +28,7 @@ from src.config import (
     EMBEDDING_MODEL, COLLECTION_NAME, CHUNK_SIZE,
     CHUNK_OVERLAP, CHUNK_SEPARATORS, BATCH_SIZE,
     VECTOR_K, BM25_K, RERANK_CANDIDATE_K, HYBRID_WEIGHTS, RERANK_MODEL, RERANK_TOP_K, CHAT_MODEL, get_api_key,
-    DASHSCOPE_BASE_URL, THINKING_BUDGET
+    DASHSCOPE_BASE_URL, THINKING_BUDGET, LLM_TIMEOUT, LLM_MAX_RETRIES
 )
 
 def jieba_tokenize(text):
@@ -169,7 +169,14 @@ def build_model():
         api_key=get_api_key(),
         base_url=DASHSCOPE_BASE_URL,
         # 限制思考深度
-        extra_body={"thinking_budget": THINKING_BUDGET}
+        extra_body={"thinking_budget": THINKING_BUDGET},
+        # 单次请求超时秒数
+        # requests/httpx客户端层，超时抛异常
+        timeout=LLM_TIMEOUT,
+        # 失败后自动重试次数
+        # openai客户端内置重试，网络错误、429限流、5xx
+        # 401不生效
+        max_retries=LLM_MAX_RETRIES
     )
     return model
 
@@ -228,9 +235,28 @@ def answer_stream(question, history_text=""):
         # 一块一块吐出来
         yield piece
 
+# 兜底：出错时直接返回这句，不让接口报500
+DEGRADE_MESSAGE = "系统繁忙，请稍后重试。若反复失败，可换个问法"
+def answer_stream_safe(question, history_text=""):
+    """
+    带兜底的流式回答
+    :param question: 用户问题
+    :param history_text: 历史对话，默认为空
+    """
+    try:
+        for piece in answer_stream(question, history_text):
+            yield piece
+    except Exception as e:
+        # 出现异常（模型超时/网络错误/检索失败等）
+        # 日志：异常类型+前200字
+        print("流式回答失败:", type(e).__name__, str(e)[: 200])
+        # 降级返回友好提示
+        yield DEGRADE_MESSAGE
+
 if __name__ == '__main__':
     # 测试一下：
     question = "旷课怎么处罚？"
     docs = search(question)
     for piece in answer_stream(question):
         print(piece, end="", flush=True)
+

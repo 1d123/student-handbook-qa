@@ -2,8 +2,8 @@
 
 from langchain.agents import create_agent
 from langchain_core.tools import tool
-from src.config import CLEAN_TXT_PATH
-from src.retrieval import search, build_model
+from src.config import CLEAN_TXT_PATH, AGENT_RECURSION_LIMIT, AGENT_TIMEOUT
+from src.retrieval import search, build_model, answer_stream
 
 with open(CLEAN_TXT_PATH, "r", encoding="utf-8") as f:
     # 一次读进内存
@@ -92,26 +92,49 @@ def get_agent():
     return _agent
 
 def ask_agent(question):
-    """调用agent，返回答案 + 用过的工具"""
-    result = get_agent().invoke(
-        # agent输入格式：消息列表
-        {"messages": [{"role": "user", "content": question}]}
-    )
-    # 取出本次对话的全部消息
+    # 定义函数：调用 Agent，返回（答案, 用过的工具名列表）
+    try:
+        # 尝试走 Agent
+        result = get_agent().invoke(
+            {"messages": [{"role": "user", "content": question}]},
+            # Agent 输入格式：消息列表
+            config={"recursion_limit": AGENT_RECURSION_LIMIT},
+            # config：运行时配置字典
+            #   recursion_limit（整数）：最多执行几步
+            #     谁生效：LangGraph 运行时
+            #     不加会怎样：模型可能反复调工具，走几十步（就是之前卡死的根源）
+            #     备选：4（更严格）/ 10（更宽松）
+        )
+        # 调用结束
+    except Exception as e:
+        # Agent 失败（超时/打转/接口错误）
+        print("[ERROR] Agent 失败，降级为普通 RAG:", type(e).__name__, str(e)[:200])
+        # 日志
+        text = ""
+        # 降级结果的累积变量
+        for piece in answer_stream(question):
+            # 直接退回普通 RAG 链路
+            text += piece
+            # 拼起来
+        return text, ["fallback_rag"]
+        # 返回答案；工具列表标记为降级
+
     messages = result["messages"]
-    # 最后一条就是最终回答
+    # 取出本次对话的全部消息
     final = messages[-1]
-    # 收集用过的工具名
+    # 最后一条就是最终回答
     used = []
+    # 空列表：收集工具名
     for m in messages:
         # 遍历消息
         if hasattr(m, "tool_calls") and m.tool_calls:
             # 这条消息在调工具
             for tc in m.tool_calls:
-                # 每次调用工具
-                # 记录工具名
+                # 每次调用
                 used.append(tc["name"])
+                # 记录工具名
     return final.content, used
+    # 返回答案 + 工具列表
 
 
 if __name__ == '__main__':
