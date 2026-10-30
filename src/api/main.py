@@ -2,7 +2,18 @@
 
 
 
-
+# 本模块打日志用
+import logging
+# 算请求耗时
+import time
+# 在中间件里拿请求信息
+from fastapi import Request
+# 日志初始化函数
+from src.logging_conf import setup_logging
+# 导入时初始化日志(需在logger前)
+setup_logging()
+# 本模块的logger，__name__会是src.api.main
+logger = logging.getLogger(__name__)
 # 异步工具，用于给agent调用加超时上限
 import asyncio
 # web框架，自动生成接口文档
@@ -41,6 +52,34 @@ app = FastAPI(
     version="V1"
 )
 
+# 注册HTTP中间件：每个请求都会经过它
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    """
+    :param request:进来的请求对象
+    :param call_next: 调用真正的接口处理函数
+    """
+    # 开始计时
+    t0 = time.perf_counter()
+    # 执行后续处理(接口本身)
+    response = await call_next(request)
+    # 耗时换算成毫秒
+    cost_ms = (time.perf_counter() - t0) * 1000
+    logger.info(
+        "请求%s %s - %s, 耗时%.0fms",
+        # 方法（GET/POST）
+        request.method,
+        # 路径(/ask、/agent、/health)
+        request.url.path,
+        # 响应状态码
+        response.status_code,
+        # 耗时
+        cost_ms
+    )
+    # 把响应返回客户端
+    return response
+
+
 api_key_header = APIKeyHeader(
     # 声明请求头名字
     name="X-API-key",
@@ -66,7 +105,7 @@ def prewarm():
     # 定义函数：预热检索器、重排模型、问答链
     from src.retrieval import get_hybrid_retriever, get_reranker, get_chain
     # 局部导入，避免循环依赖
-    print("[startup] 预热中（建检索器 + 加载重排模型）...")
+    logger.info("预热中（建检索器 + 加载重排模型）...")
     # 日志
     try:
         # try：预热失败也不让服务退出
@@ -76,11 +115,11 @@ def prewarm():
         # 加载重排模型
         get_chain()
         # 建问答链
-        print("[startup] 预热完成")
+        logger.info("预热完成")
         # 成功日志
     except Exception as e:
         # 预热失败（Key 缺失/模型加载失败等）
-        print("[startup] 预热失败，服务将以降级模式运行:", type(e).__name__, str(e)[:200])
+        logger.error("预热失败，服务将以降级模式运行: %s %s", type(e).__name__, str(e)[:200])
         # 记录原因，但继续启动
 
 # 注册get / health 路由

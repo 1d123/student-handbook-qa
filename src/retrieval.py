@@ -2,6 +2,10 @@
 
 
 
+# 打印日志
+import logging
+# 本模块的logger
+logger = logging.getLogger(__name__)
 import os
 # HuggingFace 国内镜像；必须在导入 sentence_transformers 之前设置
 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
@@ -249,7 +253,7 @@ def answer_stream_safe(question, history_text=""):
     except Exception as e:
         # 出现异常（模型超时/网络错误/检索失败等）
         # 日志：异常类型+前200字
-        print("流式回答失败:", type(e).__name__, str(e)[: 200])
+        logger.error("流式回答失败: %s %s", type(e).__name__, str(e)[:200])
         # 降级返回友好提示
         yield DEGRADE_MESSAGE
 

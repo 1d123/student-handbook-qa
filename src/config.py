@@ -141,6 +141,18 @@ AGENT_RECURSION_LIMIT = 6
 
 
 
+
+# 日志目录
+LOG_DIR = BASE_DIR / "logs"
+# 日志文件路径
+LOG_FILE = LOG_DIR / "app.log"
+# 日志级别：DEBUG/INFO/WARNING/ERROR/CRITICAL
+# INFO:记录正常流程；DEBUG：调试时详细，生产不开
+LOG_LEVEL = "INFO"
+
+
+
+
 # ----------工具函数
 def get_api_key():
     """读取并校验API KEY"""

@@ -1,5 +1,9 @@
 # Agent：两个工具 + 能自主调工具的Agent
 
+# 打印日志
+import logging
+# 本模块的logger
+logger = logging.getLogger(__name__)
 from langchain.agents import create_agent
 from langchain_core.tools import tool
 from src.config import CLEAN_TXT_PATH, AGENT_RECURSION_LIMIT, AGENT_TIMEOUT
@@ -108,7 +112,7 @@ def ask_agent(question):
         # 调用结束
     except Exception as e:
         # Agent 失败（超时/打转/接口错误）
-        print("[ERROR] Agent 失败，降级为普通 RAG:", type(e).__name__, str(e)[:200])
+        logger.error("Agent 失败，降级为普通 RAG: %s %s", type(e).__name__, str(e)[:200])
         # 日志
         text = ""
         # 降级结果的累积变量

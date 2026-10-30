@@ -8,3 +8,4 @@ data/chat_history/
 *.log
 venv/
 .venv/
+logs/
