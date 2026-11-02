@@ -152,6 +152,35 @@ LOG_LEVEL = "INFO"
 
 
 
+# 数据库主机：从.env读，读不到就默认本机
+DB_HOST = os.getenv("DB_HOST", "127.0.0.1")
+# 端口：.env里是字符串，这里转成int
+DB_PORT = int(os.getenv("DB_PORT", "3306"))
+# 用户名
+DB_USER = os.getenv("DB_USER", "root")
+# 密码
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+# 库名
+DB_NAME = os.getenv("DB_NAME", "handbook_qa")
+
+def get_db_config():
+    """校验并返回数据库配置字典"""
+    if DB_PASSWORD is None or DB_PASSWORD.strip() == "":
+        # 密码没配置好
+        raise RuntimeError("未找到DB_PASSWORD，请在.env配置")
+    return {
+        # 主机
+        "host": DB_HOST,
+        # 端口
+        "port": DB_PORT,
+        # 用户名
+        "user": DB_USER,
+        # 密码
+        "password": DB_PASSWORD,
+        # 库名
+        "database": DB_NAME
+    }
+
 
 # ----------工具函数
 def get_api_key():

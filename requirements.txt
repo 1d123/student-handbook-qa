@@ -15,3 +15,5 @@ rank-bm25
 jieba
 sentence-transformers
 streamlit
+pymysql
+cryptography
