@@ -2,69 +2,114 @@
 
 
 
-import json
-import os
-# langchain的记忆基类，规定必须实现：messages属性，add_messages方法，clear方法
+# 基类：规定必须实现messages属性、add_messages方法、clear方法
 from langchain_core.chat_history import BaseChatMessageHistory
-# messages_from_dict:字典列表转消息对象列表
 # HumanMessage:用户消息，AIMessage：助手消息
-# messages_to_dict:消息对象列表转字典列表
-from langchain_core.messages import messages_from_dict, HumanMessage, AIMessage, messages_to_dict
-# 聊天记录目录
-from src.config import CHAT_HISTORY_DIR
+from langchain_core.messages import HumanMessage, AIMessage
+# 拿到数据库连接
+from src.db import get_connection
 
 
 
-class FileChatMessageHistory(BaseChatMessageHistory):
+class MySQLChatMessageHistory(BaseChatMessageHistory):
 
-    def __init__(self, session_id, storage_path=CHAT_HISTORY_DIR):
-        # 构造函数：session_id：个人会话id，storage_path:存放目录
+    def __init__(self, session_id):
+        # 构造函数：session_id：个人会话id
         self.session_id = session_id
-        self.storage_path = str(storage_path)
-        # 目录不存在就创建，存在就不报错
-        os.makedirs(self.storage_path, exist_ok=True)
-        # 拼此会话记忆完整路径
-        self.file_path = os.path.join(self.storage_path, self.session_id)
+        # 确保会话表有这个会话
+        self._ensure_session()
+
+    def _ensure_session(self):
+        """内部方法：确保chat_sessions里有这条会话（存在就忽略）"""
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    # INSERT IGNORE:UNIQUE冲突时跳过，不报1062
+                    "INSERT IGNORE INTO chat_sessions (session_id) VALUES (%s)",
+                    (self.session_id,)
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+
 
     # 加这个可以不加括号就能调用
     @property
     def messages(self):
-        """读取并返回消息对象列表"""
-        if not os.path.exists(self.file_path):
-            # 如果文件不存在（首次对话）
-            return []
-        with open(self.file_path, "r", encoding="utf-8") as f:
-            # 读出json（是个字典列表）
-            data = json.load(f)
-        # 转成消息对象列表返回
-        return messages_from_dict(data)
+        """读取这个会话的全部消息（按插入顺序）"""
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    # 按会话查：ORDER BY id ASC 保证顺序
+                    "SELECT role, content FROM chat_messages WHERE session_id = %s ORDER BY id ASC",
+                    (self.session_id)
+                )
+                # DictCursor-字典列表
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        result = []
+        for row in rows:
+            if row["role"] == "human":
+                result.append(HumanMessage(content=row["content"]))
+            else:
+                result.append(AIMessage(content=row["content"]))
+        # 返回消息列表
+        return result
+
+
+
 
     def add_messages(self, messages):
-        """追加信息并写回文件"""
-        # 把已有的消息读出来
-        history = self.messages
-        # 在末尾追加新消息
-        history.extend(messages)
-        with open(self.file_path, "w", encoding="utf-8") as f:
-            # 把消息对象列表转成字典列表再写入
-            # ensure_ascil=False:中文原样保存，indent=2：每个层级缩进2格
-            json.dump(messages_to_dict(history), f, ensure_ascii=False, indent=2)
+        """追加若干条消息"""
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                for msg in messages:
+                    if msg.type == "human":
+                        role = "human"
+                    else:
+                        role = "ai"
+                    cur.execute(
+                        "INSERT INTO chat_messages (session_id, role, content) VALUES (%s, %s, %s)",
+                        (self.session_id, role, msg.content)
+                    )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+
+
+
 
     def clear(self) -> None:
         """清空此会话的全部记录"""
-        if os.path.exists(self.file_path):
-            # 如果文件存在
-            os.remove(self.file_path)
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM chat_messages WHERE session_id = %s",
+                    (self.session_id)
+                )
+            conn.commit()
+        finally:
+            conn.close()
 
 
 
 if __name__ == '__main__':
     # 测试
-    session_id = "1"
-    history = FileChatMessageHistory(session_id)
+    history = MySQLChatMessageHistory(session_id="selftest_db")
     history.clear()
     history.add_messages([HumanMessage(content="旷课怎么处罚？")])
     history.add_messages([AIMessage(content="按旷课学时给予处分")])
+    print("消息条数：", len(history.messages))
     for m in history.messages:
         print(m.type, "|", m.content)
     history.clear()
+    print("清理后条数：", len(history.messages))

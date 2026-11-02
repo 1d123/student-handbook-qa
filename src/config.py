@@ -48,8 +48,7 @@ EVAL_PATH = EVAL_DIR / "questions_v2.json"
 # 向量库目录
 CHROMA_DIR = DATA_DIR / "chroma"
 
-# 会话记录目录（每个用户一个json文件）
-CHAT_HISTORY_DIR = DATA_DIR / "chat_history"
+
 
 
 

@@ -9,7 +9,7 @@ import requests
 # 网页框架
 import streamlit as st
 # 会话记忆（按session_id存json）
-from src.memory import FileChatMessageHistory
+from src.memory import MySQLChatMessageHistory
 from langchain_core.messages import HumanMessage, AIMessage
 from src.config import API_BASE_URL, get_service_api_key
 # 后端地址
@@ -34,7 +34,7 @@ if "session_id" not in st.session_state:
         # 写进 URL，刷新后才能读到
 
 # 用这个id创建记忆对象
-history = FileChatMessageHistory(session_id=st.session_state["session_id"])
+history = MySQLChatMessageHistory(session_id=st.session_state["session_id"])
 
 if "messages" not in st.session_state:
     # 第一次加载：把历史记录从json读进页面
