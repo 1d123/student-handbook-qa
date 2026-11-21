@@ -1,11 +1,21 @@
+# IDE 与缓存
 .idea/
 __pycache__/
 *.pyc
+.pytest_cache/
+
+# 密钥与本地环境
 .env
+venv/
+.venv/
+
+# 数据（体积大/含学校内部资料，不入库）
+data/raw/
 data/processed/
 data/chroma/
 data/chat_history/
+data/eval/eval_result.json
+
+# 日志
 *.log
-venv/
-.venv/
 logs/

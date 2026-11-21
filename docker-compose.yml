@@ -1,0 +1,119 @@
+services:
+  # ===== 1. MySQL =====
+  mysql:
+    image: mysql:8.0
+    container_name: handbook-mysql
+    # 字符集：中文/emoji
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      # root 密码从 .env 的 DB_PASSWORD 取
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      # 首次启动自动建库
+      MYSQL_DATABASE: handbook_qa
+    volumes:
+      # 数据持久化
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # 只绑定本机回环，不把数据库暴露到公网
+    ports:
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3307}:3306"
+    restart: unless-stopped
+
+  # ===== 2. 后端 =====
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    container_name: handbook-backend
+    # --proxy-headers + --forwarded-allow-ips：信任 nginx 传的 X-Forwarded-For
+    command: ["python", "-m", "uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    env_file:
+      - .env
+    environment:
+      # 容器网络里用服务名连 MySQL
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_NAME: handbook_qa
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./src:/app/src
+      - ./data:/app/data
+      - ./logs:/app/logs
+      # 复用 HuggingFace 缓存（命名卷，跨平台可移植）
+      - hf_cache:/root/.cache/huggingface
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      # 存活检查：端口可连即可（业务就绪看 /health 接口）
+      # 模型加载需要时间，start_period 放宽
+      test: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',8000),3); s.close()\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    # 只绑定本机，公网入口统一走 nginx
+    ports:
+      - "127.0.0.1:${BACKEND_HOST_PORT:-8000}:8000"
+    restart: unless-stopped
+
+  # ===== 3. 前端 =====
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    container_name: handbook-frontend
+    command: ["python", "-m", "streamlit", "run", "src/web_app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    env_file:
+      - .env
+    environment:
+      API_BASE_URL: http://backend:8000
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_NAME: handbook_qa
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./src:/app/src
+    depends_on:
+      mysql:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      # Streamlit 监听 8501，检查该端口是否可连接
+      test: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',8501),3); s.close()\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-8501}:8501"
+    restart: unless-stopped
+
+  # ===== 4. nginx =====
+  nginx:
+    image: nginx:alpine
+    container_name: handbook-nginx
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      # 本地默认 8080；服务器上设置 NGINX_PORT=80
+      - "${NGINX_PORT:-8080}:80"
+    depends_on:
+      - frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1/ >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  hf_cache:

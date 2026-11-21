@@ -8,7 +8,11 @@ from docx import Document
 from docx.table import Table
 # 把word段落包装成可读对象
 from docx.text.paragraph import Paragraph
-from huggingface_hub.utils import capture_output
+# 写索引元数据
+import json
+from datetime import datetime
+# 直接操作 chroma 客户端，用于删除旧集合（幂等重建）
+import chromadb
 # 字符切分器
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 # 读txt文件
@@ -19,7 +23,7 @@ from langchain_community.embeddings import DashScopeEmbeddings
 from langchain_chroma import Chroma
 # 从config引入所有配置
 from src.config import (
-    DOCX_PATH, CLEAN_TXT_PATH, CHROMA_DIR,
+    DOCX_PATH, CLEAN_TXT_PATH, CHROMA_DIR, INDEX_META_PATH,
     EMBEDDING_MODEL, COLLECTION_NAME, CHUNK_SIZE,
     CHUNK_OVERLAP, CHUNK_SEPARATORS, BATCH_SIZE
 )
@@ -166,10 +170,13 @@ def parse_docx(docx_path):
     return out_lines
 
 def build_index():
-    """建库"""
+    """建库（幂等：每次先删除旧集合再重建，避免重复块）。"""
     print("开始：")
     # 解析docx
     lines = parse_docx(DOCX_PATH)
+    if len(lines) == 0:
+        # 解析结果为空，直接失败，避免写入空索引
+        raise RuntimeError("解析后没有任何文本，请检查 docx 路径与内容")
     # 拼成整篇文本
     text = "\n".join(lines)
     # 确保data/processed目录存在
@@ -190,6 +197,19 @@ def build_index():
     )
     chunks = splitter.split_documents(documents)
     print("总块数：", len(chunks))
+    if len(chunks) == 0:
+        # 切分结果为空，直接失败
+        raise RuntimeError("切分后没有文本块，请检查切分参数")
+
+    print("清空旧索引（幂等重建）：")
+    # 每次重建前删除旧集合，避免重跑后出现重复块
+    client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+    try:
+        client.delete_collection(COLLECTION_NAME)
+        print("已删除旧集合：", COLLECTION_NAME)
+    except Exception:
+        # 首次建库时集合不存在，忽略
+        print("旧集合不存在，跳过删除")
 
     print("向量化并写入：")
     embedding_model = DashScopeEmbeddings(model=EMBEDDING_MODEL)
@@ -204,6 +224,24 @@ def build_index():
         vector_store.add_documents(chunks[i: i + BATCH_SIZE])
         print("已入库：", min(i + BATCH_SIZE, total), "/", total)
     print("建库完成", CHROMA_DIR)
+
+    # 写索引元数据：记录本次建库的规模与参数，便于排查"索引是哪一版"
+    meta = {
+        "source": str(DOCX_PATH),
+        "clean_txt": str(CLEAN_TXT_PATH),
+        "char_count": len(text),
+        "line_count": len(lines),
+        "chunk_count": len(chunks),
+        "chunk_size": CHUNK_SIZE,
+        "chunk_overlap": CHUNK_OVERLAP,
+        "embedding_model": EMBEDDING_MODEL,
+        "collection": COLLECTION_NAME,
+        "built_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    INDEX_META_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(INDEX_META_PATH, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+    print("索引元数据：", INDEX_META_PATH)
 
 if __name__ == '__main__':
     build_index()

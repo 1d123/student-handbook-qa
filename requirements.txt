@@ -1,19 +1,39 @@
-python-dotenv
-requests
-python-docx
-fastapi
-uvicorn
-pydantic
-langchain
-langchain-core
-langchain-community
-langchain-openai
-langchain-text-splitters
-langchain-chroma
-langchain-classic
-rank-bm25
-jieba
-sentence-transformers
-streamlit
-pymysql
-cryptography
+# 注意：torch 建议单独安装 CPU 版（本项目不需要 GPU）：
+#   pip install torch==2.14.0+cpu --index-url https://download.pytorch.org/whl/cpu
+# Docker 镜像里由 Dockerfile 预先安装
+
+# 基础
+python-dotenv==1.2.2
+requests==2.33.1
+python-docx==1.2.0
+
+# Web 服务
+fastapi==0.136.3
+uvicorn==0.46.0
+pydantic==2.13.3
+httpx==0.28.1
+
+# LangChain / RAG（用区间约束，避免子依赖互相锁死）
+langchain>=1.2.7,<2.0.0
+langchain-core>=1.4.1,<2.0.0
+langchain-community>=0.4.1,<0.5.0
+langchain-openai>=1.2.2,<2.0.0
+# langchain-classic 1.0.4 要求 text-splitters>=1.1.2
+langchain-text-splitters>=1.1.2,<2.0.0
+langchain-chroma>=1.1.0,<2.0.0
+langchain-classic>=1.0.4,<2.0.0
+rank-bm25==0.2.2
+jieba==0.42.1
+sentence-transformers==6.0.1
+
+# 向量库与模型
+chromadb==1.5.8
+dashscope==1.25.17
+
+# 前端与数据库
+streamlit==1.56.0
+pymysql==1.2.3
+cryptography==47.0.0
+
+# 测试
+pytest==8.4.2

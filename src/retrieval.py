@@ -7,12 +7,14 @@ import logging
 # 本模块的logger
 logger = logging.getLogger(__name__)
 import os
+import time
 # HuggingFace 国内镜像；必须在导入 sentence_transformers 之前设置
-os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
-# 强制离线：不联网检查模型更新
-os.environ["hf_hub_offline"] = "1"
-# transformes也离线
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+# 默认允许联网下载模型（别人 clone 后首次运行才能拉到重排模型）。
+# 只有显式设置 HF_OFFLINE=1 时才强制离线（例如离线演示、CI 缓存齐全时）。
+if os.getenv("HF_OFFLINE") == "1":
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
 # 中文分词
 import jieba
 from langchain_community.document_loaders import TextLoader
@@ -28,7 +30,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 # 从config引入所有配置
 from src.config import (
-    DOCX_PATH, CLEAN_TXT_PATH, CHROMA_DIR,
+    CLEAN_TXT_PATH, CHROMA_DIR,
     EMBEDDING_MODEL, COLLECTION_NAME, CHUNK_SIZE,
     CHUNK_OVERLAP, CHUNK_SEPARATORS, BATCH_SIZE,
     VECTOR_K, BM25_K, RERANK_CANDIDATE_K, HYBRID_WEIGHTS, RERANK_MODEL, RERANK_TOP_K, CHAT_MODEL, get_api_key,
@@ -166,6 +168,32 @@ def search(question):
     # 返回前3块
     return rerank(question, candidates, reranker)
 
+# 健康检查用的 Chroma 客户端与结果缓存（避免每次 /health 都新建客户端）
+_vector_client = None
+_vector_health_ts = 0.0
+_vector_health_ok = False
+
+
+def check_vector_store(ttl=10):
+    """检查向量库是否可用且非空（复用客户端，结果缓存 ttl 秒）。"""
+    global _vector_client, _vector_health_ts, _vector_health_ok
+    now = time.time()
+    if now - _vector_health_ts < ttl:
+        return _vector_health_ok
+    try:
+        if _vector_client is None:
+            import chromadb
+            _vector_client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+        collection = _vector_client.get_collection(COLLECTION_NAME)
+        ok = collection.count() > 0
+    except Exception as e:
+        logger.warning("向量库健康检查失败: %s %s", type(e).__name__, str(e)[:200])
+        ok = False
+    _vector_health_ts = now
+    _vector_health_ok = ok
+    return ok
+
+
 def build_model():
     """创建对话模型"""
     model = ChatOpenAI(
@@ -187,17 +215,22 @@ def build_model():
 def build_prompt():
     """创建提示词模板"""
     return ChatPromptTemplate.from_messages([
-        ("system", "仅根据下面的参考资料回答学生手册问题，资料里找不到答案就回答：手册中未找到相关条例。\n参考资料：\n{context}"),
+        ("system", (
+            "仅根据下面的参考资料回答学生手册问题，遵守以下规则：\n"
+            "1) 资料里找不到答案：回答「手册中未找到相关条例」，不要编造；\n"
+            "2) 与手册无关的问题（闲聊、其他学校、其他年份、时政等）：回答「此问题不在回答范围内」；\n"
+            "3) 回答尽量标注依据片段编号，例如【片段1】。\n"
+            "参考资料：\n{context}"
+        )),
         ("human", "{question}")
     ])
 
 def format_docs(docs):
-    """把文档拼成一段文字"""
+    """把文档拼成一段文字，并标注片段编号，便于回答引用依据。"""
     parts = []
-    for doc in docs:
-        # 遍历文档快
-        # 取正文
-        parts.append(doc.page_content)
+    for i, doc in enumerate(docs, 1):
+        # 给每块加编号：模型回答时可以引用【片段N】
+        parts.append("【片段" + str(i) + "】\n" + doc.page_content)
     return "\n\n".join(parts)
 
 def build_chain():
@@ -215,22 +248,54 @@ def get_chain():
         _chain = build_chain()
     return _chain
 
+# 多轮对话里常见的指代词/省略说法
+_ANAPHORA_WORDS = ("这个", "那个", "它", "这", "那", "还", "呢")
+
+
+def build_retrieval_query(question, history_text=""):
+    """多轮检索查询改写（规则版）。
+
+    问题：多轮里用户常说"那这个要扣几分"，单独检索检索不到。
+    做法：当前问题很短或含指代词时，把上一轮用户问题拼在前面再检索。
+    局限：不是语义改写，复杂省略仍需 LLM 改写（后续可升级）。
+
+    :param question: 当前用户问题
+    :param history_text: 前端拼好的历史文本（形如"用户：...\n助手：..."）
+    :return: 用于检索的 query
+    """
+    q = question.strip()
+    if not history_text:
+        return q
+    last_user = ""
+    for line in history_text.splitlines():
+        line = line.strip()
+        if line.startswith("用户：") or line.startswith("用户:"):
+            # 取冒号后面的内容
+            last_user = line.split("：", 1)[-1] if "：" in line else line.split(":", 1)[-1]
+    if not last_user:
+        return q
+    # 短问题或含指代词时，补上一轮用户问题
+    if len(q) <= 15 or any(word in q for word in _ANAPHORA_WORDS):
+        return last_user.strip() + " " + q
+    return q
+
+
 def answer_stream(question, history_text=""):
     """
     流式回答
     :param question: 用户问题
     :param history_text: 历史对话文字
     """
-    # 先检索
-    docs = search(question)
+    # 先做多轮查询改写，再检索
+    retrieval_query = build_retrieval_query(question, history_text)
+    docs = search(retrieval_query)
     # 拼资料
     context = format_docs(docs)
     # 默认原问题
     full_question = question
     if history_text != "":
-        # 有历史时
-        # 拼上历史 + 问题
-        full_question = history_text + question
+        # 历史与当前问题之间加明确分隔，避免被拼成一句话
+        full_question = history_text.rstrip() + "\n当前问题：" + question
     chain = get_chain()
     for piece in chain.stream({
         "context": context,

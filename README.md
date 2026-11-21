@@ -1,0 +1,136 @@
+# 学生手册问答助手
+
+用大白话问学校《学生手册》，几秒找到对应条款并给出原文依据。
+
+广州铁路职业技术学院《学生手册（2024 版）》正文约 12.6 万字符（含 27 张表格），几十份制度汇编；清洗后约 13.5 万字符、2532 行、309 个文本块。查"旷课怎么处分""奖学金什么条件"，通常只能翻 PDF 或 Ctrl+F 搜关键词，搜到的还常是目录页和交叉引用。这个项目把它做成能按语义检索、能定位条文、能说清出处的问答服务。
+
+目标用户是本校学生和辅导员；同时这是我的求职主项目。
+
+---
+
+## 能做什么
+
+- **普通问答**：混合检索（向量 + BM25）+ BGE 重排，流式输出，答案基于手册原文
+- **Agent 模式**：模型自己决定"先按条号精确查"还是"先语义检索"，最多 6 步
+- **多轮会话**：刷新页面历史不丢，聊天记录存 MySQL
+- **接口**：`/ask`（流式）、`/agent`（非流式 JSON）、`/health`（检查 DB 与向量库），需带 `X-API-Key`
+- **兜底**：模型超时/报错自动降级，不把 500 甩给用户
+- **日志**：请求方法、路径、状态码、耗时写入 `logs/app.log`
+
+## 评测结果
+
+50 道人工题，三种检索策略对比（详见 `docs/评测报告.md`）：
+
+| 策略 | 命中（10 块候选内） | Hit@1 | Hit@3（最终前 3 块） |
+|---|---|---|---|
+| A 纯向量 | 50/50（100%） | 47/50（94%） | 49/50（98%） |
+| B 向量 + BM25 | 50/50（100%） | 47/50（94%） | 50/50（100%） |
+| **C B + BGE 重排（线上用）** | **50/50（100%）** | **48/50（96%）** | **50/50（100%）** |
+
+> 数据来自 2026-11-21 重跑（50 题、309 块、统一宽召回 10 块），原始结果见 `data/eval/eval_result.json`，指标定义见 `docs/评测报告.md`。第 29 题：A 的前 3 块排不进答案，B 靠 BM25 把它推进前 3；C 靠重排把 Hit@1 从 47 提到 49。
+
+## 技术栈
+
+| 环节 | 选型 |
+|---|---|
+| 界面 | Streamlit |
+| 接口 | FastAPI + Uvicorn |
+| 检索 | LangChain + Chroma + BM25（jieba）+ BGE 重排 |
+| 大模型 | `qwen3.8-max`（DashScope OpenAI 兼容接口） |
+| 向量模型 | `qwen3.7-text-embedding-flash` |
+| 存储 | MySQL 8.0（会话）+ Chroma（向量） |
+| 解析 | python-docx（正文 + 表格） |
+
+## 目录结构
+
+```
+student-handbook-qa/
+├─ src/
+│  ├─ config.py          全局配置（路径/模型/参数/数据库）
+│  ├─ ingestion.py       docx → 清洗 → 切分 → Chroma
+│  ├─ retrieval.py       混合检索 + 重排 + 提示词 + 流式回答
+│  ├─ memory.py          会话记忆（MySQL 版）
+│  ├─ db.py              MySQL 连接层 + 建表
+│  ├─ agent.py           Agent（两个工具 + 降级）
+│  ├─ logging_conf.py    日志配置
+│  ├─ web_app.py         Streamlit 前端
+│  └─ api/main.py        FastAPI 后端
+├─ tests/                接口测试 + 评测脚本
+├─ data/                 docx / 清洗文本 / 评测集 / 向量库
+├─ docs/                 设计说明、评测报告、踩坑记录
+├─ deploy/               Dockerfile、nginx.conf
+└─ 需求与设计.md          需求、选型、架构
+```
+
+## 本机运行
+
+```powershell
+conda activate dwz_new
+pip install -r requirements.txt
+```
+
+复制 `.env.example` 为 `.env`，然后配置：
+
+| 键 | 说明 |
+|---|---|
+| `DASHSCOPE_API_KEY` | 阿里云百炼 API Key |
+| `SERVICE_API_KEY` | 网页调后端使用的自定义 key |
+| `DB_PASSWORD` | MySQL root 密码 |
+
+准备数据库：
+
+```sql
+CREATE DATABASE IF NOT EXISTS handbook_qa CHARACTER SET utf8mb4;
+```
+
+```powershell
+# 建表
+python -m src.db
+
+# 建索引（第一次或换手册时；会先清空旧集合，可重复执行）
+python -m src.ingestion
+```
+
+启动（两个终端）：
+
+```powershell
+python -m uvicorn src.api.main:app --port 8000
+python -m streamlit run src/web_app.py
+```
+
+浏览器打开 `http://localhost:8501`。
+
+## 已知限制
+
+- 只适配这一本手册，换 docx 要重跑 `ingestion`，清洗规则可能要调
+- 依赖外部大模型，免费额度用尽会 403（代码已降级并记日志）
+- 单机 Streamlit，几个人用没问题，几十人并发会卡
+- 50 题评测偏小，判定用关键词匹配（存在假阳性）
+- 真实用户测试计划 5-6 人（定性），未做 20-30 人大规模试用
+
+## 部署
+
+本地 Docker 四容器（MySQL + 后端 + 前端 + nginx）已跑通，本机通过 `http://localhost:8080` 访问（nginx 反代到 Streamlit）。
+
+~~~powershell
+# 构建并启动
+docker compose up -d --build
+
+# 初始化数据库表（首次）
+docker compose exec backend python -m src.db
+
+# 首次部署/换手册：建向量索引（需要 data/raw 里有 docx，且 DashScope 有 embedding 额度）
+docker compose exec backend python -m src.ingestion
+
+# 本机访问
+# http://localhost:8080 （走 nginx）
+# http://localhost:8501 （直连前端，调试用）
+~~~
+
+云服务器部署时设置环境变量 `NGINX_PORT=80`，只对外暴露 80 端口；数据库/后端/前端端口已绑定 127.0.0.1，不暴露公网。
+
+> 数据说明：手册为学校内部资料，仅用于本项目演示与学习，不对外分发原始 docx。
+
+## 版本
+
+V1 验证 → V2 重构 → V3 稳定性 → V4 数据层 → V6 部署（进行中）。详见 `版本变更记录.md`。

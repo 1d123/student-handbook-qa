@@ -7,6 +7,8 @@
 import logging
 # 拿stdout
 import sys
+# 日志轮转：单个文件超过 10MB 就切新文件，最多保留 5 个
+from logging.handlers import RotatingFileHandler
 from src.config import LOG_DIR, LOG_FILE, LOG_LEVEL
 
 
@@ -43,8 +45,13 @@ def setup_logging():
     # 注册到根logger(把管子接到总日志器上)
     root.addHandler(console)
 
-    # 文件输出：默认追加模式append,重启不会清空
-    file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
+    # 文件输出：轮转模式，避免 app.log 无限增长撑爆磁盘
+    file_handler = RotatingFileHandler(
+        LOG_FILE,
+        maxBytes=10 * 1024 * 1024,
+        backupCount=5,
+        encoding="utf-8",
+    )
     # 同一个格式
     file_handler.setFormatter(fmt)
     # 注册到根logger(把管子接到总日志器上)

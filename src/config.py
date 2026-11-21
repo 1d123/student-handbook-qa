@@ -53,14 +53,14 @@ CHROMA_DIR = DATA_DIR / "chroma"
 
 
 # ----------模型配置
-# 聊天模型
-CHAT_MODEL = "qwen3.8-max"
+# 聊天模型：支持环境变量覆盖，换模型不用改代码
+CHAT_MODEL = os.getenv("CHAT_MODEL", "qwen3.8-max")
 
 # 向量模型
-EMBEDDING_MODEL = "qwen3.7-text-embedding-flash"
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "qwen3.7-text-embedding-flash")
 
 # 重排模型：本地 sentence-transformers 加载
-RERANK_MODEL = "BAAI/bge-reranker-base"
+RERANK_MODEL = os.getenv("RERANK_MODEL", "BAAI/bge-reranker-base")
 
 # 百炼的OpenAI兼容接口地址
 DASHSCOPE_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -116,8 +116,8 @@ API_HOST = "127.0.0.1"
 # 后端端口
 API_PORT = 8000
 
-# 前端调接口用的地址
-API_BASE_URL = "http://127.0.0.1:8000"
+# 后端接口地址：本地默认127.0.0.1，容器里用环境变量覆盖成http://backend:8000
+API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 
 
 
@@ -136,6 +136,13 @@ AGENT_TIMEOUT = 60
 # Agent最多走几步(防止反复调用工具打转)
 # 正常调一次工具+回答共4步
 AGENT_RECURSION_LIMIT = 6
+
+# 健康检查超时（秒）
+HEALTH_CHECK_TIMEOUT = int(os.getenv("HEALTH_CHECK_TIMEOUT", "5"))
+# 每个客户端每分钟最多请求数（0=关闭限流）
+RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "30"))
+# 是否开放 /docs（生产建议关，本地开发默认开）
+ENABLE_DOCS = os.getenv("ENABLE_DOCS", "1") == "1"
 
 
 
@@ -161,6 +168,14 @@ DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 # 库名
 DB_NAME = os.getenv("DB_NAME", "handbook_qa")
+# 连接超时（秒）：连不上时尽快失败，不无限等
+DB_CONNECT_TIMEOUT = int(os.getenv("DB_CONNECT_TIMEOUT", "5"))
+# 读写超时（秒）
+DB_READ_TIMEOUT = int(os.getenv("DB_READ_TIMEOUT", "30"))
+# 单个会话最多读取最近多少条消息（防止历史无限增长拖慢页面）
+MEMORY_MAX_MESSAGES = int(os.getenv("MEMORY_MAX_MESSAGES", "500"))
+# 索引元数据文件（记录本次建库的块数、来源文件、时间）
+INDEX_META_PATH = PROCESSED_DIR / "index_meta.json"
 
 def get_db_config():
     """校验并返回数据库配置字典"""
@@ -187,7 +202,6 @@ def get_api_key():
     # 从环境变量取值
     key = os.getenv("DASHSCOPE_API_KEY")
     if key is None or key.strip() == "":
-        "如果没配置"
         # 直接报错并提示
         raise RuntimeError("未找到KEY,请检查.env文件")
     # 找到了就返回正确的key
