@@ -248,16 +248,26 @@ def get_chain():
         _chain = build_chain()
     return _chain
 
-# 多轮对话里常见的指代词/省略说法
-_ANAPHORA_WORDS = ("这个", "那个", "它", "这", "那", "还", "呢")
+# 多轮对话里"明显指代/省略"的标记（多字词，避免误伤"这学期""还有哪些"）
+_ANAPHORA_PHRASES = (
+    "这个", "那个", "它", "该条", "此条", "上述", "前面", "刚才",
+    "上面说的", "之前说的", "那这个", "那它",
+)
+# 极短追问（如"扣几分？""要多久？"）才认为省略了主语
+_SHORT_QUESTION_MAX = 5
+# 明确省略式追问
+_ELLIPSIS_FOLLOWUPS = ("还有呢", "还有吗", "那呢", "这呢", "然后呢")
 
 
 def build_retrieval_query(question, history_text=""):
     """多轮检索查询改写（规则版）。
 
-    问题：多轮里用户常说"那这个要扣几分"，单独检索检索不到。
-    做法：当前问题很短或含指代词时，把上一轮用户问题拼在前面再检索。
-    局限：不是语义改写，复杂省略仍需 LLM 改写（后续可升级）。
+    只在"明显指代/省略"时补上一轮用户问题，避免把完整短问题带偏：
+    - 含"这个/那个/它/该条/上述/前面"等指代词；
+    - 或问题极短（<=5 字，如"扣几分？"）；
+    - 或本身就是省略式追问（"还有呢""那呢"）。
+
+    像"旷课多少学时会被开除""转专业要走哪些流程"这类完整问题不改写。
 
     :param question: 当前用户问题
     :param history_text: 前端拼好的历史文本（形如"用户：...\n助手：..."）
@@ -270,12 +280,19 @@ def build_retrieval_query(question, history_text=""):
     for line in history_text.splitlines():
         line = line.strip()
         if line.startswith("用户：") or line.startswith("用户:"):
-            # 取冒号后面的内容
             last_user = line.split("：", 1)[-1] if "：" in line else line.split(":", 1)[-1]
     if not last_user:
         return q
-    # 短问题或含指代词时，补上一轮用户问题
-    if len(q) <= 15 or any(word in q for word in _ANAPHORA_WORDS):
+
+    need_context = False
+    if any(word in q for word in _ANAPHORA_PHRASES):
+        need_context = True
+    elif q in _ELLIPSIS_FOLLOWUPS:
+        need_context = True
+    elif len(q) <= _SHORT_QUESTION_MAX:
+        need_context = True
+
+    if need_context:
         return last_user.strip() + " " + q
     return q
 

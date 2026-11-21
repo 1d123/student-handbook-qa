@@ -21,10 +21,35 @@ def test_pronoun_question_uses_previous_user_question():
     assert "奖学金一等多少钱" in result
 
 
-def test_long_question_not_rewritten():
+def test_complete_short_questions_not_rewritten():
+    """完整的中短问题不能被上一轮话题带偏（回归测试）。"""
     history = "用户：旷课怎么处罚？\n助手：按学时给予处分。\n"
-    question = "请问宿舍晚归被登记三次会有什么处理规定和要求？"
-    assert build_retrieval_query(question, history) == question
+    questions = [
+        "旷课多少学时会被开除",
+        "转专业要走哪些流程",
+        "晚归三次怎么处理",
+        "还有哪些奖学金",
+        "这学期期末考试安排",
+        "奖学金申请条件是什么",
+    ]
+    for q in questions:
+        assert build_retrieval_query(q, history) == q, q
+
+
+def test_pronoun_question_uses_previous_user_question_2():
+    history = "用户：奖学金一等多少钱\n助手：一等 2000 元。\n"
+    # 含指代"上述"，应补上下文
+    result = build_retrieval_query("上述金额什么时候发", history)
+    assert "奖学金一等多少钱" in result
+    # 极短追问，应补上下文
+    result2 = build_retrieval_query("扣几分?", history)
+    assert "奖学金一等多少钱" in result2
+
+
+def test_ellipsis_followup_uses_context():
+    history = "用户：旷课怎么处罚？\n助手：按学时给予处分。\n"
+    assert "旷课怎么处罚" in build_retrieval_query("还有呢", history)
+    assert "旷课怎么处罚" in build_retrieval_query("那呢", history)
 
 
 def test_history_without_user_line_returns_question():

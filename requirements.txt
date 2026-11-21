@@ -1,6 +1,6 @@
-# 注意：torch 建议单独安装 CPU 版（本项目不需要 GPU）：
-#   pip install torch==2.14.0+cpu --index-url https://download.pytorch.org/whl/cpu
-# Docker 镜像里由 Dockerfile 预先安装
+# PyTorch CPU 版（本项目不需要 GPU；避免干净环境装成数 GB 的 CUDA 版）
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.0+cpu
 
 # 基础
 python-dotenv==1.2.2
