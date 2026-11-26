@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """检索评测：对比 A 纯向量 / B 混合 / C 混合+重排。
 
-统一口径（三种策略都先宽召回 10 块）：
+统一口径（三种策略都先宽召回 6 块）：
 - 命中：候选集（宽召回结果）里任意一块包含答案关键词
 - Hit@1：最终返回的第 1 块包含关键词
 - Hit@3：最终返回的前 3 块包含关键词
@@ -144,7 +144,7 @@ def main():
     if chroma_count != len(chunks):
         print("警告：两者不一致，请先重跑 python -m src.ingestion 重建索引")
 
-    # 三种策略共用的宽召回（各取 10 块）
+    # 三种策略共用的宽召回（各取 6 块）
     vector_wide = build_vector_retriever(RERANK_CANDIDATE_K)
     bm25_wide = build_bm25_retriever(chunks, RERANK_CANDIDATE_K)
     hybrid_wide = EnsembleRetriever(
@@ -159,12 +159,12 @@ def main():
         return candidates, candidates[:RERANK_TOP_K]
 
     def search_b(question):
-        # B：混合宽召回，统一截到 10 块；最终前 3 = 候选前 3
+        # B：混合宽召回，统一截到 6 块；最终前 3 = 候选前 3
         candidates = hybrid_wide.invoke(question)[:RERANK_CANDIDATE_K]
         return candidates, candidates[:RERANK_TOP_K]
 
     def search_c(question):
-        # C：与 B 相同的 10 块候选集；重排后取前 3
+        # C：与 B 相同的 6 块候选集；重排后取前 3
         candidates = hybrid_wide.invoke(question)[:RERANK_CANDIDATE_K]
         return candidates, rerank(question, candidates, reranker)
 

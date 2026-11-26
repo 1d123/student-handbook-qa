@@ -8,6 +8,9 @@ import logging
 logger = logging.getLogger(__name__)
 import os
 import time
+# 显式设置 CPU 线程数（服务器上默认可能只有 1 个线程，重排会慢十几倍）
+os.environ.setdefault("OMP_NUM_THREADS", str(os.cpu_count() or 1))
+os.environ.setdefault("MKL_NUM_THREADS", str(os.cpu_count() or 1))
 # HuggingFace 国内镜像；必须在导入 sentence_transformers 之前设置
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 # 默认允许联网下载模型（别人 clone 后首次运行才能拉到重排模型）。
@@ -24,6 +27,7 @@ from langchain_chroma import Chroma
 from langchain_community.retrievers import BM25Retriever
 from langchain_classic.retrievers import EnsembleRetriever
 # 重排模型
+import torch
 from sentence_transformers import CrossEncoder
 from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
@@ -103,7 +107,10 @@ def build_hybrid_retriever():
 
 def build_reranker():
     """加载重排模型"""
-    return CrossEncoder(RERANK_MODEL)
+    model = CrossEncoder(RERANK_MODEL)
+    # 设置 torch 线程数：默认可能只有 1，线程数=CPU 核数能快很多
+    torch.set_num_threads(max(1, os.cpu_count() or 1))
+    return model
 
 def get_score(pair):
     """取元组中的分数"""

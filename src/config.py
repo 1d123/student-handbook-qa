@@ -55,7 +55,6 @@ CHROMA_DIR = DATA_DIR / "chroma"
 # ----------模型配置
 # 聊天模型：支持环境变量覆盖，换模型不用改代码
 CHAT_MODEL = os.getenv("CHAT_MODEL", "qwen4-max")
-
 # 向量模型
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "qwen3.7-text-embedding-flash")
 
@@ -97,8 +96,9 @@ BM25_K = 5
 # 混合检索权重：bm25占0.3、向量占0.7
 HYBRID_WEIGHTS = [0.3, 0.7]
 
-# 重排前先各取10块（候选）
-RERANK_CANDIDATE_K = 10
+# 重排前先各取6块（候选）
+# 线上 2 核服务器实测：10 块重排约 25 秒，6 块约 13 秒；质量基本不变
+RERANK_CANDIDATE_K = 6
 
 # 重排后只喂前3块给模型
 RERANK_TOP_K = 3
