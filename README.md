@@ -36,7 +36,7 @@
 | 界面 | Streamlit |
 | 接口 | FastAPI + Uvicorn |
 | 检索 | LangChain + Chroma + BM25（jieba）+ BGE 重排 |
-| 大模型 | `qwen3.8-max`（DashScope OpenAI 兼容接口） |
+| 大模型 | `qwen4-max`（DashScope OpenAI 兼容接口） |
 | 向量模型 | `qwen3.7-text-embedding-flash` |
 | 存储 | MySQL 8.0（会话）+ Chroma（向量） |
 | 解析 | python-docx（正文 + 表格） |

@@ -54,7 +54,7 @@ CHROMA_DIR = DATA_DIR / "chroma"
 
 # ----------模型配置
 # 聊天模型：支持环境变量覆盖，换模型不用改代码
-CHAT_MODEL = os.getenv("CHAT_MODEL", "qwen3.8-max")
+CHAT_MODEL = os.getenv("CHAT_MODEL", "qwen4-max")
 
 # 向量模型
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "qwen3.7-text-embedding-flash")
