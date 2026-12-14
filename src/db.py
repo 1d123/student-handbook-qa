@@ -19,6 +19,21 @@ from src.config import (
 # 本模块 logger
 logger = logging.getLogger(__name__)
 
+# 反馈表建表语句：可重复执行，rating=1 表示有用，rating=-1 表示没用
+FEEDBACK_DDL = """
+    CREATE TABLE IF NOT EXISTS feedback (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        session_id VARCHAR(32) NOT NULL DEFAULT '',
+        mode VARCHAR(16) NOT NULL DEFAULT 'normal',
+        rating TINYINT NOT NULL,
+        reason VARCHAR(500) NOT NULL DEFAULT '',
+        question VARCHAR(500) NOT NULL,
+        answer MEDIUMTEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_feedback_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+"""
+
 
 def get_connection():
     """创建一个 MySQL 连接（调用方负责 close）。"""
@@ -78,7 +93,43 @@ def init_tables():
                 INDEX idx_session (session_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         """)
-    print("建表完成：chat_sessions / chat_messages")
+        # 反馈表
+        cur.execute(FEEDBACK_DDL)
+    print("建表完成：chat_sessions / chat_messages / feedback")
+
+
+def init_feedback_table():
+    """单独创建反馈表（服务启动时兜底调用，防止部署后忘记建表）。"""
+    with db_cursor(commit=True) as cur:
+        cur.execute(FEEDBACK_DDL)
+
+
+def save_feedback(session_id, mode, rating, reason, question, answer):
+    """保存一条用户反馈，返回自增 id。"""
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            """
+            INSERT INTO feedback (session_id, mode, rating, reason, question, answer)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (session_id, mode, rating, reason, question, answer),
+        )
+        return cur.lastrowid
+
+
+def list_feedback(limit=50):
+    """按时间倒序读取最近反馈。"""
+    with db_cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, session_id, mode, rating, reason, question, answer, created_at
+            FROM feedback
+            ORDER BY id DESC
+            LIMIT %s
+            """,
+            (limit,),
+        )
+        return cur.fetchall()
 
 
 def check_db():
