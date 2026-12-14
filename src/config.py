@@ -177,6 +177,9 @@ MEMORY_MAX_MESSAGES = int(os.getenv("MEMORY_MAX_MESSAGES", "500"))
 # 索引元数据文件（记录本次建库的块数、来源文件、时间）
 INDEX_META_PATH = PROCESSED_DIR / "index_meta.json"
 
+# 反馈通知：企业微信群机器人 webhook（可选；不填则只写库和日志）
+FEEDBACK_WEBHOOK_URL = os.getenv("FEEDBACK_WEBHOOK_URL", "").strip()
+
 def get_db_config():
     """校验并返回数据库配置字典"""
     if DB_PASSWORD is None or DB_PASSWORD.strip() == "":

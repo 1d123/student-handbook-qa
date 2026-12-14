@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""接口层：GET /health；POST /ask（流式）；POST /agent（Agent 工具调用）。"""
+"""接口层：GET /health；POST /ask（流式）；POST /agent；POST/GET /feedback。"""
 
 import asyncio
 import hmac
 import logging
 import time
 import uuid
+# Literal：限制评价只能是 1（有用）或 -1（没用）
+from typing import Literal
 from collections import OrderedDict, deque
 # 生命周期管理器：替代已弃用的 on_event("startup")
 from contextlib import asynccontextmanager
@@ -30,17 +32,35 @@ setup_logging()
 logger = logging.getLogger(__name__)
 
 from src.agent import ask_agent
-from src.db import check_db
+from src.db import check_db, init_feedback_table
+from src.feedback import fetch_feedback, record_feedback
 from src.retrieval import answer_stream_safe, check_vector_store
 
 
 class AskRequest(BaseModel):
-    """请求体结构。"""
+    """问答请求体结构。"""
 
     # 必填，1-500 字
     question: str = Field(..., min_length=1, max_length=500)
     # 可选历史（前端拼好的最近几轮），限制长度防止超大请求
     history: str = Field("", max_length=4000)
+
+
+class FeedbackRequest(BaseModel):
+    """用户反馈请求体。"""
+
+    # 会话 id，便于把反馈和对话关联起来
+    session_id: str = Field("", max_length=32)
+    # 回答模式：normal / agent
+    mode: str = Field("normal", max_length=16)
+    # 1=有用，-1=没用（Literal 会自动拒绝 0 和其他值）
+    rating: Literal[-1, 1]
+    # 选填原因，最多 500 字
+    reason: str = Field("", max_length=500)
+    # 用户问题，最多 500 字
+    question: str = Field(..., min_length=1, max_length=500)
+    # 回答内容，最多 5000 字（超长由前端截断）
+    answer: str = Field("", max_length=5000)
 
 
 def _prewarm():
@@ -60,6 +80,11 @@ def _prewarm():
 @asynccontextmanager
 async def lifespan(app):
     """应用生命周期：启动时预热，关闭时无需额外清理。"""
+    # 兜底建反馈表；数据库暂时不可用也不影响问答启动
+    try:
+        init_feedback_table()
+    except Exception as e:
+        logger.warning("反馈表初始化失败（不影响问答）: %s %s", type(e).__name__, str(e)[:200])
     _prewarm()
     yield
 
@@ -67,7 +92,7 @@ async def lifespan(app):
 # 创建 FastAPI 应用；生产可关掉 /docs 避免暴露接口结构
 app = FastAPI(
     title="学生手册问答API",
-    version="V6",
+    version="V7",
     docs_url="/docs" if ENABLE_DOCS else None,
     redoc_url=None,
     openapi_url="/openapi.json" if ENABLE_DOCS else None,
@@ -193,6 +218,41 @@ def ask(body: AskRequest):
             yield piece
 
     return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
+
+
+@app.post("/feedback", dependencies=[Depends(verify_api_key)])
+def submit_feedback(body: FeedbackRequest):
+    """保存用户反馈：写 MySQL + 写日志 + 可选企业微信通知。"""
+    try:
+        row_id = record_feedback(
+            session_id=body.session_id,
+            mode=body.mode,
+            rating=body.rating,
+            reason=body.reason,
+            question=body.question,
+            answer=body.answer,
+        )
+    except Exception:
+        # 打印完整堆栈，方便排查数据库/建表问题
+        logger.exception("反馈保存失败")
+        raise HTTPException(status_code=503, detail="反馈保存失败，请稍后重试")
+    return {"ok": True, "id": row_id}
+
+
+@app.get("/feedback", dependencies=[Depends(verify_api_key)])
+def get_feedback(limit: int = 50):
+    """查询最近反馈（需要 X-API-Key）。"""
+    # 限制查询条数，防止一次拉太多
+    if limit < 1:
+        limit = 1
+    if limit > 200:
+        limit = 200
+    try:
+        items = fetch_feedback(limit)
+    except Exception:
+        logger.exception("反馈查询失败")
+        raise HTTPException(status_code=503, detail="查询反馈失败，请稍后重试")
+    return {"count": len(items), "items": items}
 
 
 @app.post("/agent", dependencies=[Depends(verify_api_key)])

@@ -15,7 +15,8 @@
 - **普通问答**：混合检索（向量 + BM25）+ BGE 重排，流式输出，答案基于手册原文
 - **Agent 模式**：模型自己决定"先按条号精确查"还是"先语义检索"，最多 6 步
 - **多轮会话**：刷新页面历史不丢，聊天记录存 MySQL
-- **接口**：`/ask`（流式）、`/agent`（非流式 JSON）、`/health`（检查 DB 与向量库），需带 `X-API-Key`
+- **用户反馈**：每条回答下可点 👍/👎（可填原因），落 MySQL + 结构化日志，可实时查看/查询
+- **接口**：`/ask`（流式）、`/agent`（非流式 JSON）、`/health`（检查 DB 与向量库）、`/feedback`（提交/查询），需带 `X-API-Key`
 - **兜底**：模型超时/报错自动降级，不把 500 甩给用户
 - **日志**：请求方法、路径、状态码、耗时写入 `logs/app.log`
 
@@ -108,6 +109,42 @@ python -m streamlit run src/web_app.py
 
 浏览器打开 `http://localhost:8501`。
 
+## 反馈收集与查询
+
+每条回答下方有「👍 有用 / 👎 没用」，可填写原因；提交后：
+
+1. 写入 MySQL `feedback` 表；
+2. 后端日志写一条 `FEEDBACK ...`；
+3. 如果配置了企业微信机器人，会实时推送到群里。
+
+### 实时查看
+
+```bash
+docker compose logs -f backend | grep FEEDBACK
+# 或者看文件日志
+tail -f logs/app.log | grep FEEDBACK
+```
+
+### 查询最近反馈
+
+```bash
+# 命令行（推荐）
+docker compose exec backend python -m src.feedback_report --limit 20
+
+# 或通过接口查询
+curl -H "X-API-Key: $SERVICE_API_KEY" "http://127.0.0.1:8000/feedback?limit=20"
+```
+
+### 企业微信实时通知（可选）
+
+在 `.env` 增加，然后重启 backend：
+
+```
+FEEDBACK_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=你的key
+```
+
+> 不配 webhook 也能用：反馈会正常落库并写日志，只是不会主动推送。详见 `docs/反馈功能说明.md`。
+
 ## 已知限制
 
 - 只适配这一本手册，换 docx 要重跑 `ingestion`，清洗规则可能要调
@@ -115,6 +152,7 @@ python -m streamlit run src/web_app.py
 - 单机 Streamlit，几个人用没问题，几十人并发会卡
 - 50 题评测偏小，判定用关键词匹配（存在假阳性）
 - 已做 5-6 人定性测试（反馈良好，未系统记录）；未做 20-30 人大规模试用
+- 反馈入口无登录，任何能打开页面的人都能提交（有接口限流，但无身份校验）
 
 ## 部署
 
@@ -141,4 +179,4 @@ docker compose exec backend python -m src.ingestion
 
 ## 版本
 
-V1 验证 → V2 重构 → V3 稳定性 → V4 数据层 → V6 已上线（http://8.134.253.218）。详见 `版本变更记录.md`。
+V1 验证 → V2 重构 → V3 稳定性 → V4 数据层 → V6 已上线（http://8.134.253.218）→ V7 用户反馈。详见 `版本变更记录.md`。

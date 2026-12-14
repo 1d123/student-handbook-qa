@@ -97,6 +97,84 @@ def test_agent_exception(monkeypatch):
     assert r.json()["degraded"] is True
 
 
+def test_feedback_ok(monkeypatch):
+    """反馈提交成功：参数正确传到记录函数。"""
+    captured = {}
+
+    def fake_record(session_id, mode, rating, reason, question, answer):
+        captured["session_id"] = session_id
+        captured["mode"] = mode
+        captured["rating"] = rating
+        captured["reason"] = reason
+        captured["question"] = question
+        captured["answer"] = answer
+        return 7
+
+    monkeypatch.setattr(api, "record_feedback", fake_record)
+    r = client.post(
+        "/feedback",
+        json={
+            "session_id": "s1",
+            "mode": "normal",
+            "rating": 1,
+            "reason": "",
+            "question": "旷课怎么处罚？",
+            "answer": "按学时处分",
+        },
+        headers=HEADERS,
+    )
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "id": 7}
+    assert captured["rating"] == 1
+    assert captured["mode"] == "normal"
+    assert captured["question"] == "旷课怎么处罚？"
+
+
+def test_feedback_requires_key():
+    """反馈提交必须带 X-API-Key。"""
+    r = client.post("/feedback", json={"rating": 1, "question": "x"})
+    assert r.status_code == 401
+
+
+def test_feedback_invalid_rating(monkeypatch):
+    """rating 只能是 1 或 -1。"""
+    def fake_record(**kwargs):
+        return 1
+
+    monkeypatch.setattr(api, "record_feedback", fake_record)
+    r = client.post(
+        "/feedback",
+        json={"rating": 0, "question": "x"},
+        headers=HEADERS,
+    )
+    assert r.status_code == 422
+
+
+def test_feedback_list(monkeypatch):
+    """反馈查询返回最近记录。"""
+    rows = [
+        {
+            "id": 1,
+            "session_id": "s1",
+            "mode": "normal",
+            "rating": 1,
+            "reason": "",
+            "question": "旷课怎么处罚？",
+            "answer": "按学时处分",
+            "created_at": "2026-12-14 12:00:00",
+        }
+    ]
+
+    def fake_fetch(limit):
+        return rows
+
+    monkeypatch.setattr(api, "fetch_feedback", fake_fetch)
+    r = client.get("/feedback?limit=5", headers=HEADERS)
+    assert r.status_code == 200
+    assert r.json()["count"] == 1
+    assert r.json()["items"][0]["id"] == 1
+
+
 def test_rate_window_key_bounded(monkeypatch):
     """随机 session id 不能把限流字典撑爆。"""
     def fake_stream(question, history=""):
