@@ -168,6 +168,18 @@ FEEDBACK_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=你的
 - `ingestion` 是全量重建，暂不支持增量更新/索引版本管理
 - requirements 的 LangChain 系列使用版本区间；不同时间构建可能解析到不同小版本，复现部署建议 `pip freeze` 锁定
 
+## 测试
+
+```powershell
+# 本机
+python -m pytest tests -q
+
+# Docker（compose 已把 ./tests 挂进 backend；否则容器里跑的是镜像内旧测试）
+docker compose exec -T backend python -m pytest tests -q
+```
+
+当前预期：**28 passed**；覆盖 API 鉴权/限流/反馈、Agent 工具与降级、多轮查询改写、候选截断等。
+
 ## 部署
 
 本地 Docker 四容器（MySQL + 后端 + 前端 + nginx）已跑通，本机通过 `http://localhost:8080` 访问（nginx 反代到 Streamlit）。

@@ -44,6 +44,8 @@ services:
       - ./src:/app/src
       - ./data:/app/data
       - ./logs:/app/logs
+      # 测试目录也挂进容器；否则 exec pytest 跑的是镜像构建时打包的旧测试
+      - ./tests:/app/tests
       # 复用 HuggingFace 缓存（命名卷，跨平台可移植）
       - hf_cache:/root/.cache/huggingface
     depends_on:
