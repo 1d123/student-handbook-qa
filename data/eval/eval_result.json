@@ -1,0 +1,38 @@
+{
+  "generated_at": "2026-11-26 20:00:55",
+  "question_count": 50,
+  "chunk_count": 309,
+  "chroma_count": 309,
+  "candidate_k": 6,
+  "metrics": [
+    {
+      "strategy": "A 纯向量",
+      "total": 50,
+      "hit_any": 50,
+      "hit1": 47,
+      "hit3": 49,
+      "bad_any_ids": [],
+      "bad_hit3_ids": [
+        29
+      ]
+    },
+    {
+      "strategy": "B 混合",
+      "total": 50,
+      "hit_any": 50,
+      "hit1": 47,
+      "hit3": 50,
+      "bad_any_ids": [],
+      "bad_hit3_ids": []
+    },
+    {
+      "strategy": "C 混合+重排",
+      "total": 50,
+      "hit_any": 50,
+      "hit1": 49,
+      "hit3": 50,
+      "bad_any_ids": [],
+      "bad_hit3_ids": []
+    }
+  ]
+}

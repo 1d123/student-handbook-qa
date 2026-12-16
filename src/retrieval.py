@@ -169,7 +169,9 @@ def search(question):
     # 拿到混合检索器
     hybrid = get_hybrid_retriever()
     # 拿到候选块
-    candidates = hybrid.invoke(question)
+    # 注意：EnsembleRetriever 返回的是两路结果的去重并集（最多 12 块），
+    # 这里截断到 RERANK_CANDIDATE_K，保证线上重排块数与评测口径一致。
+    candidates = hybrid.invoke(question)[:RERANK_CANDIDATE_K]
     # 拿到重排模型
     reranker = get_reranker()
     # 返回前3块

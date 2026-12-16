@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """多轮检索查询改写测试（不调用模型/网络）。"""
 
+import src.retrieval as retrieval
+from src.config import RERANK_CANDIDATE_K
 from src.retrieval import build_retrieval_query
 
 
@@ -54,3 +56,28 @@ def test_ellipsis_followup_uses_context():
 
 def test_history_without_user_line_returns_question():
     assert build_retrieval_query("那这个呢", "助手：你好") == "那这个呢"
+
+
+def test_search_truncates_ensemble_candidates(monkeypatch):
+    """EnsembleRetriever 返回两路并集，线上截断后才能和评测口径一致。"""
+    docs = [object() for _ in range(RERANK_CANDIDATE_K + 4)]
+    captured = {}
+
+    class FakeHybrid:
+        def invoke(self, question):
+            return docs
+
+    def fake_get_hybrid():
+        return FakeHybrid()
+
+    def fake_rerank(question, candidates, reranker):
+        captured["count"] = len(candidates)
+        return candidates[:3]
+
+    monkeypatch.setattr(retrieval, "get_hybrid_retriever", fake_get_hybrid)
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: object())
+    monkeypatch.setattr(retrieval, "rerank", fake_rerank)
+
+    result = retrieval.search("旷课怎么处分？")
+    assert captured["count"] == RERANK_CANDIDATE_K
+    assert len(result) == 3

@@ -90,7 +90,7 @@ COLLECTION_NAME = "handbook"
 # 混合检索权重：bm25占0.3、向量占0.7
 HYBRID_WEIGHTS = [0.3, 0.7]
 
-# 重排前先各取6块（候选）
+# 两路各取6块，RRF 融合后截断到6块（与评测口径一致）
 # 线上 2 核服务器实测：10 块重排约 25 秒，6 块约 13 秒；质量基本不变
 RERANK_CANDIDATE_K = 6
 

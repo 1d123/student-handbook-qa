@@ -160,7 +160,10 @@ if question:
                         answer = data.get("answer", "")
                         st.markdown(answer)
                         used = data.get("tools_used", [])
-                        if used:
+                        if used == ["fallback_rag"]:
+                            # 降级是内部标记，不直接把 fallback_rag 暴露给用户
+                            st.caption("Agent 未完成，已自动降级为普通检索回答")
+                        elif used:
                             st.caption("本次调用工具：" + "、".join(used))
                 except Exception as e:
                     answer = "调用失败：" + str(e)[:200]

@@ -14,7 +14,6 @@ data/raw/
 data/processed/
 data/chroma/
 data/chat_history/
-data/eval/eval_result.json
 
 # 日志
 *.log
