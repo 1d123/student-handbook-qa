@@ -275,7 +275,7 @@ async def agent_ask(body: AskRequest):
             },
         )
     except Exception as e:
-        logger.error("Agent 接口异常: %s %s", type(e).__name__, str(e)[:300])
+        logger.exception("Agent 接口异常: %s %s", type(e).__name__, str(e)[:300])
         return JSONResponse(
             status_code=503,
             content={

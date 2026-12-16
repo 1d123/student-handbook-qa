@@ -40,7 +40,7 @@ def search_handbook(query: str) -> str:
     return "\n\n".join(parts)
 
 
-@tool(description="按条号精确查询条款原文，传入条号（如：第三十二条）。注意：本手册由多份制度汇编而成，条号会重复，本工具会返回所有匹配处及其上下文。若结果指向多份不同制度，先向用户确认是哪一份制度。")
+@tool(description="按条号精确查询条款原文，传入条号（如：第三十二条）。注意：本手册由多份制度汇编而成，条号会重复；本工具最多返回前 3 处匹配及其上下文。若结果指向多份不同制度，先向用户确认是哪一份制度。")
 def lookup_articles(article_no: str) -> str:
     """按条号查原文工具。
 
@@ -108,9 +108,11 @@ def ask_agent(question, history_text=""):
             config={"recursion_limit": AGENT_RECURSION_LIMIT},
         )
     except Exception as e:
-        logger.error("Agent 失败，降级为普通 RAG: %s %s", type(e).__name__, str(e)[:200])
+        # logger.exception 会带完整堆栈，便于排查 Agent 失败原因
+        logger.exception("Agent 失败，降级为普通 RAG: %s %s", type(e).__name__, str(e)[:200])
         text = ""
-        for piece in answer_stream(question):
+        # 降级时也把多轮历史传给普通 RAG，避免上下文丢失
+        for piece in answer_stream(question, history_text):
             text += piece
         return text, ["fallback_rag"]
 

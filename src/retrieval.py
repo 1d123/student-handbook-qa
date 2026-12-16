@@ -37,7 +37,7 @@ from src.config import (
     CLEAN_TXT_PATH, CHROMA_DIR,
     EMBEDDING_MODEL, COLLECTION_NAME, CHUNK_SIZE,
     CHUNK_OVERLAP, CHUNK_SEPARATORS, BATCH_SIZE,
-    VECTOR_K, BM25_K, RERANK_CANDIDATE_K, HYBRID_WEIGHTS, RERANK_MODEL, RERANK_TOP_K, CHAT_MODEL, get_api_key,
+    RERANK_CANDIDATE_K, HYBRID_WEIGHTS, RERANK_MODEL, RERANK_TOP_K, CHAT_MODEL, get_api_key,
     DASHSCOPE_BASE_URL, THINKING_BUDGET, LLM_TIMEOUT, LLM_MAX_RETRIES
 )
 
@@ -70,7 +70,7 @@ def split_handbook():
     # 返回块列表
     return splitter.split_documents(documents)
 
-def build_vector_retriever(k=VECTOR_K):
+def build_vector_retriever(k=RERANK_CANDIDATE_K):
     """创建向量检索器"""
     embedding_model = DashScopeEmbeddings(model=EMBEDDING_MODEL)
     vector_store = Chroma(
@@ -81,7 +81,7 @@ def build_vector_retriever(k=VECTOR_K):
     # 返回检索块
     return vector_store.as_retriever(search_kwargs={"k": k})
 
-def build_bm25_retriever(chunks, k=BM25_K):
+def build_bm25_retriever(chunks, k=RERANK_CANDIDATE_K):
     """创建BM25检索器"""
     # 用jieba分词建索引
     bm25 = BM25Retriever.from_documents(chunks, preprocess_func=jieba_tokenize)
@@ -342,7 +342,8 @@ def answer_stream_safe(question, history_text=""):
     except Exception as e:
         # 出现异常（模型超时/网络错误/检索失败等）
         # 日志：异常类型+前200字
-        logger.error("流式回答失败: %s %s", type(e).__name__, str(e)[:200])
+        # logger.exception 会带完整堆栈，便于定位真实错误
+        logger.exception("流式回答失败: %s %s", type(e).__name__, str(e)[:200])
         # 降级返回友好提示
         yield DEGRADE_MESSAGE
 

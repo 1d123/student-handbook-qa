@@ -87,12 +87,6 @@ CHUNK_SEPARATORS = ["\n\n", "\n", "，", "。", "？", "！", ",", ".", "?", "!"
 # 向量库集合名
 COLLECTION_NAME = "handbook"
 
-# 向量检索取5块
-VECTOR_K = 5
-
-# BM25检索取5块
-BM25_K = 5
-
 # 混合检索权重：bm25占0.3、向量占0.7
 HYBRID_WEIGHTS = [0.3, 0.7]
 
@@ -137,8 +131,6 @@ AGENT_TIMEOUT = 60
 # 正常调一次工具+回答共4步
 AGENT_RECURSION_LIMIT = 6
 
-# 健康检查超时（秒）
-HEALTH_CHECK_TIMEOUT = int(os.getenv("HEALTH_CHECK_TIMEOUT", "5"))
 # 每个客户端每分钟最多请求数（0=关闭限流）
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "30"))
 # 是否开放 /docs（生产建议关，本地开发默认开）

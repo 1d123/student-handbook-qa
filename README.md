@@ -8,6 +8,8 @@
 
 **在线演示**：http://8.134.253.218 （阿里云轻量 2 核 4G / Ubuntu 22.04，测试期地址，可能变动）
 
+**GitHub**：https://github.com/1d123/student-handbook-qa
+
 ---
 
 ## 能做什么
@@ -16,7 +18,7 @@
 - **Agent 模式**：模型自己决定"先按条号精确查"还是"先语义检索"，最多 6 步
 - **多轮会话**：刷新页面历史不丢，聊天记录存 MySQL
 - **用户反馈**：每条回答下可点 👍/👎（可填原因），落 MySQL + 结构化日志，可实时查看/查询
-- **接口**：`/ask`（流式）、`/agent`（非流式 JSON）、`/health`（检查 DB 与向量库）、`/feedback`（提交/查询），需带 `X-API-Key`
+- **接口**：`/ask`（流式）、`/agent`（非流式 JSON）、`/health`（检查 DB 与向量库）、`/feedback`（提交/查询）；除 `/health` 外需带 `X-API-Key`
 - **兜底**：模型超时/报错自动降级，不把 500 甩给用户
 - **日志**：请求方法、路径、状态码、耗时写入 `logs/app.log`
 
@@ -53,16 +55,20 @@ student-handbook-qa/
 │  ├─ ingestion.py       docx → 清洗 → 切分 → Chroma
 │  ├─ retrieval.py       混合检索 + 重排 + 提示词 + 流式回答
 │  ├─ memory.py          会话记忆（MySQL 版）
-│  ├─ db.py              MySQL 连接层 + 建表
+│  ├─ db.py              MySQL 连接层 + 建表 + 反馈存取
+│  ├─ feedback.py        反馈落库 + 日志 + 可选企业微信通知
+│  ├─ feedback_report.py 命令行查询反馈
 │  ├─ agent.py           Agent（两个工具 + 降级）
 │  ├─ logging_conf.py    日志配置
 │  ├─ web_app.py         Streamlit 前端
 │  └─ api/main.py        FastAPI 后端
 ├─ tests/                接口测试 + 评测脚本
-├─ data/                 docx / 清洗文本 / 评测集 / 向量库
-├─ docs/                 设计说明、评测报告、踩坑记录
+├─ data/                 docx / 清洗文本 / 评测集 / 向量库（本地数据，未入库）
+├─ docs/                 设计说明、评测报告、踩坑记录、反馈功能说明
 ├─ deploy/               Dockerfile、nginx.conf
-└─ 需求与设计.md          需求、选型、架构
+├─ 需求与设计.md
+├─ 版本变更记录.md
+└─ README.md
 ```
 
 ## 本机运行
@@ -153,6 +159,10 @@ FEEDBACK_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=你的
 - 50 题评测偏小，判定用关键词匹配（存在假阳性）
 - 已做 5-6 人定性测试（反馈良好，未系统记录）；未做 20-30 人大规模试用
 - 反馈入口无登录，任何能打开页面的人都能提交（有接口限流，但无身份校验）
+- `/health` 只检查本地 MySQL 与向量库，不检查外部 Embedding/大模型额度（额度 403 时需要看后端日志）
+- 评测目前只到"检索层"（命中/Hit@1/Hit@3），没有系统评测最终回答正确率
+- `ingestion` 是全量重建，暂不支持增量更新/索引版本管理
+- requirements 的 LangChain 系列使用版本区间；不同时间构建可能解析到不同小版本，复现部署建议 `pip freeze` 锁定
 
 ## 部署
 
