@@ -207,4 +207,4 @@ docker compose exec backend python -m src.ingestion
 
 ## 版本
 
-V1 验证 → V2 重构 → V3 稳定性 → V4 数据层 → V6 已上线（http://8.163.83.123）→ V7 用户反馈。详见 `版本变更记录.md`。
+V1 验证 → V2 重构 → V3 稳定性 → V4 数据层 → V6 已上线→ V7 用户反馈。详见 `版本变更记录.md`。

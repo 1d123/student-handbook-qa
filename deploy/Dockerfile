@@ -25,14 +25,14 @@ ENV PYTHONUNBUFFERED=1 \
 COPY requirements.txt .
 
 # 升级 pip（老版本解析器更容易报依赖冲突）
-RUN pip install --upgrade pip -i https://mirrors.aliyun.com/pypi/simple/
+RUN pip install --upgrade pip -i http://mirrors.cloud.aliyuncs.com/pypi/simple --trusted-host mirrors.cloud.aliyuncs.com
 
 # 先装 CPU 版 torch（避免 CUDA 依赖，体积从数 GB 降到几百 MB）
 # 本项目重排模型在 CPU 上跑，不需要 GPU
-RUN pip install torch==2.14.0+cpu --index-url https://download.pytorch.org/whl/cpu
+RUN pip install torch==2.14.0+cpu --index-url https://download.pytorch.org/whl/cpu --extra-index-url http://mirrors.cloud.aliyuncs.com/pypi/simple/ --trusted-host mirrors.cloud.aliyuncs.com
 
 # 安装其余依赖（国内源）
-RUN pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+RUN pip install -r requirements.txt -i http://mirrors.cloud.aliyuncs.com/pypi/simple --trusted-host mirrors.cloud.aliyuncs.com
 
 # 拷贝源码（data 不拷入镜像，运行时挂载）
 COPY src ./src
